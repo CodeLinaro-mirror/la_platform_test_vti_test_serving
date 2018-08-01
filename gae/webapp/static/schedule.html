@@ -56,17 +56,9 @@
     </div>
     <div class="container">
       <h1>Schedule List</h1>
-      <p>Shortcuts: <a href=#>8.0 (oc)</a> <a href=#>8.1 (oc-mr1)</a> <a href=#>9.0 (pi)</a></p>
-      <table>
-      <tr>
-        <td>
-          <select>
-            <option value="all">all</option>
-            <option value="git_master">git_master</option>
-            <option value="git_pi-release">git_pi-release</option>
-          </select>
-      </tr>
-      </table>
+      <p>Shortcuts: <a href=#>8.0 (O)</a> <a href=#>8.1 (O-MR1)</a> <a href=#>9.0 (P)</a></p>
+      <br>Scheduler Enabled:</b> {{ enabled }} (
+      <a href=/schedule?schedule_enable_status_toggle=1>Toggle</a>)<br>
       <table border=1>
       <tr>
         <td>#
@@ -79,7 +71,10 @@
         <td>retry_count
         <td>param
         <td>priority
+        <td>required host/device equipment
         <td>timestamp
+        <td>resume/suspend
+        <td>create a job
       </tr>
       {% set index = 1 %}
       {% for schedule in schedules %}
@@ -106,7 +101,23 @@
         <td>
           {{ schedule.priority }}
         <td>
+          {{ schedule.required_host_equipment }} / {{ schedule.required_device_equipment }}
+        <td>
+          {% if schedule.timestamp %}
+          {{ convert_time(schedule.timestamp).strftime("%Y-%m-%d %H:%M:%S") }}
+          {% else %}
           {{ schedule.timestamp }}
+          {% endif %}
+        <td>
+          {% if schedule.suspended %}
+          suspended <a href="/schedule?resume={{ schedule.key.urlsafe() }}"><button>resume</button></a>
+          {% else %}
+          error(s): {{ schedule.error_count }} <a href="/schedule?suspend={{ schedule.key.urlsafe() }}"><button>suspend</button></a>
+          {% endif %}
+        <td>
+          {% if not schedule.suspended %}
+          <a href="/schedule?create_job={{ schedule.key.urlsafe() }}"><button>Create</button></a>
+          {% endif %}
       </tr>
       {% endfor %}
       </table>

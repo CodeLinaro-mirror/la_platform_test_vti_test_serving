@@ -15,13 +15,13 @@
 # limitations under the License.
 #
 
-import datetime
-
-from webapp.src.handlers.base import BaseHandler
+from webapp.src.handlers import base
 from webapp.src.proto import model
+from webapp.src import vtslab_status
+from webapp.src.dashboard import device_stats
 
 
-class DevicePage(BaseHandler):
+class DevicePage(base.BaseHandler):
     """Main class for /device web page."""
 
     def get(self):
@@ -34,15 +34,28 @@ class DevicePage(BaseHandler):
         lab_query = model.LabModel.query()
         labs = lab_query.fetch()
 
+        stats = device_stats.DeviceStats()
         if devices:
             devices = sorted(
                 devices, key=lambda x: (x.hostname, x.product, x.status),
                 reverse=False)
+            for device in devices:
+                device_product_lowcase = device.product.lower()
+                if device.scheduling_status == vtslab_status.DEVICE_SCHEDULING_STATUS_DICT["free"]:
+                    if (device.status == vtslab_status.DEVICE_STATUS_DICT["error"]
+                        or device.status == vtslab_status.DEVICE_STATUS_DICT["no-response"]):
+                        stats.add_error(device_product_lowcase)
+                    else:
+                        # it shouldn't be in use state.
+                        stats.add_idle(device_product_lowcase)
+                else:
+                    # includes both use and reserved
+                    stats.add_active(device_product_lowcase)
 
         template_values = {
-            "now": datetime.datetime.now(),
             "devices": devices,
             "labs": labs,
+            "stats": stats
         }
 
         self.render(template_values)

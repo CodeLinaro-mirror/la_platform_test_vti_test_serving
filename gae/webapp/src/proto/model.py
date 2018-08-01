@@ -43,6 +43,13 @@ class BuildInfoMessage(messages.Message):
     signed = messages.BooleanField(7)
 
 
+class ScheduleControlModel(ndb.Model):
+    """A model for representing a schedule control data entry."""
+    enabled = ndb.BooleanProperty()
+    # "global" or empty string to enable/disable all schedules.
+    schedule_name = ndb.StringProperty()
+
+
 class ScheduleModel(ndb.Model):
     """A model for representing an individual schedule entry."""
     # schedule name for green build schedule, optional.
@@ -55,12 +62,15 @@ class ScheduleModel(ndb.Model):
     build_target = ndb.StringProperty()  # type:name
     device_pab_account_id = ndb.StringProperty()
     require_signed_device_build = ndb.BooleanProperty()
+    has_bootloader_img = ndb.BooleanProperty(default=True)
+    has_radio_img = ndb.BooleanProperty(default=True)
 
     # GSI information
     gsi_storage_type = ndb.IntegerProperty()
     gsi_branch = ndb.StringProperty()
     gsi_build_target = ndb.StringProperty()
     gsi_pab_account_id = ndb.StringProperty()
+    gsi_vendor_version = ndb.StringProperty()
 
     # test suite information
     test_storage_type = ndb.IntegerProperty()
@@ -72,15 +82,34 @@ class ScheduleModel(ndb.Model):
     period = ndb.IntegerProperty()
     schedule = ndb.StringProperty()
     priority = ndb.StringProperty()
+    priority_value = ndb.IntegerProperty()
     device = ndb.StringProperty(repeated=True)
     shards = ndb.IntegerProperty()
     param = ndb.StringProperty(repeated=True)
     timestamp = ndb.DateTimeProperty(auto_now=False)
     retry_count = ndb.IntegerProperty()
 
+    children_jobs = ndb.KeyProperty(kind="JobModel", repeated=True)
+    error_count = ndb.IntegerProperty()
+    suspended = ndb.BooleanProperty()
+    image_package_repo_base = ndb.StringProperty()
+
+    required_host_equipment = ndb.StringProperty(repeated=True)
+    required_device_equipment = ndb.StringProperty(repeated=True)
+
+    report_bucket = ndb.StringProperty(repeated=True)
+    report_spreadsheet_id = ndb.StringProperty(repeated=True)
+
+
+class ScheduleControlInfoMessage(messages.Message):
+    """A message for representing a schedule control data entry."""
+    enabled = messages.BooleanField(1)
+    schedule_name = messages.StringField(2)
+
 
 class ScheduleInfoMessage(messages.Message):
     """A message for representing an individual schedule entry."""
+    # Next ID = 32
     # schedule name for green build schedule, optional.
     name = messages.StringField(16)
     schedule_type = messages.StringField(19)
@@ -91,12 +120,14 @@ class ScheduleInfoMessage(messages.Message):
     build_target = messages.StringField(2)
     device_pab_account_id = messages.StringField(17)
     require_signed_device_build = messages.BooleanField(20)
-
+    has_bootloader_img = messages.BooleanField(27)
+    has_radio_img = messages.BooleanField(28)
     # GSI information
     gsi_storage_type = messages.IntegerField(22)
     gsi_branch = messages.StringField(9)
     gsi_build_target = messages.StringField(10)
     gsi_pab_account_id = messages.StringField(11)
+    gsi_vendor_version = messages.StringField(24)
 
     # test suite information
     test_storage_type = messages.IntegerField(23)
@@ -113,22 +144,34 @@ class ScheduleInfoMessage(messages.Message):
     param = messages.StringField(8, repeated=True)
     retry_count = messages.IntegerField(15)
 
+    required_host_equipment = messages.StringField(25, repeated=True)
+    required_device_equipment = messages.StringField(26, repeated=True)
+
+    report_bucket = messages.StringField(29, repeated=True)
+    report_spreadsheet_id = messages.StringField(30, repeated=True)
+
+    image_package_repo_base = messages.StringField(31)
+
 
 class LabModel(ndb.Model):
     """A model for representing an individual lab entry."""
     name = ndb.StringProperty()
     owner = ndb.StringProperty()
+    admin = ndb.StringProperty(repeated=True)
     hostname = ndb.StringProperty()
     ip = ndb.StringProperty()
     # devices is a comma-separated list of serial=product pairs
     devices = ndb.StringProperty()
     timestamp = ndb.DateTimeProperty(auto_now=False)
+    vtslab_version = ndb.StringProperty()
+    host_equipment = ndb.StringProperty(repeated=True)
 
 
 class LabDeviceInfoMessage(messages.Message):
     """A message for representing an individual lab host's device entry."""
     serial = messages.StringField(1, repeated=False)
     product = messages.StringField(2, repeated=False)
+    device_equipment = messages.StringField(3, repeated=True)
 
 
 class LabHostInfoMessage(messages.Message):
@@ -136,16 +179,17 @@ class LabHostInfoMessage(messages.Message):
     hostname = messages.StringField(1, repeated=False)
     ip = messages.StringField(2, repeated=False)
     script = messages.StringField(3)
-    device = messages.MessageField(
-        LabDeviceInfoMessage, 4, repeated=True)
+    device = messages.MessageField(LabDeviceInfoMessage, 4, repeated=True)
+    vtslab_version = messages.StringField(5)
+    host_equipment = messages.StringField(6, repeated=True)
 
 
 class LabInfoMessage(messages.Message):
     """A message for representing an individual lab entry."""
     name = messages.StringField(1)
     owner = messages.StringField(2)
-    host = messages.MessageField(
-        LabHostInfoMessage, 3, repeated=True)
+    admin = messages.StringField(4, repeated=True)
+    host = messages.MessageField(LabHostInfoMessage, 3, repeated=True)
 
 
 class DeviceModel(ndb.Model):
@@ -156,6 +200,7 @@ class DeviceModel(ndb.Model):
     status = ndb.IntegerProperty()
     scheduling_status = ndb.IntegerProperty()
     timestamp = ndb.DateTimeProperty(auto_now=False)
+    device_equipment = ndb.StringProperty(repeated=True)
 
 
 class DeviceInfoMessage(messages.Message):
@@ -169,16 +214,19 @@ class DeviceInfoMessage(messages.Message):
 class HostInfoMessage(messages.Message):
     """A message for representing an individual host entry."""
     hostname = messages.StringField(1)
-    devices = messages.MessageField(
-        DeviceInfoMessage, 2, repeated=True)
+    devices = messages.MessageField(DeviceInfoMessage, 2, repeated=True)
 
 
 class JobModel(ndb.Model):
     """A model for representing an individual job entry."""
+    test_type = ndb.IntegerProperty()
+
     hostname = ndb.StringProperty()
     priority = ndb.StringProperty()
     test_name = ndb.StringProperty()
     require_signed_device_build = ndb.BooleanProperty()
+    has_bootloader_img = ndb.BooleanProperty()
+    has_radio_img = ndb.BooleanProperty()
     device = ndb.StringProperty()
     serial = ndb.StringProperty(repeated=True)
 
@@ -200,6 +248,7 @@ class JobModel(ndb.Model):
     gsi_build_target = ndb.StringProperty()
     gsi_build_id = ndb.StringProperty()
     gsi_pab_account_id = ndb.StringProperty()
+    gsi_vendor_version = ndb.StringProperty()
 
     # test suite information
     test_storage_type = ndb.IntegerProperty()
@@ -214,13 +263,25 @@ class JobModel(ndb.Model):
 
     infra_log_url = ndb.StringProperty()
 
+    parent_schedule = ndb.KeyProperty(kind="ScheduleModel")
+
+    image_package_repo_base = ndb.StringProperty()
+
+    report_bucket = ndb.StringProperty(repeated=True)
+    report_spreadsheet_id = ndb.StringProperty(repeated=True)
+
 
 class JobMessage(messages.Message):
     """A message for representing an individual job entry."""
+    # Next ID = 35
+    test_type = messages.IntegerField(29)
+
     hostname = messages.StringField(1)
     priority = messages.StringField(2)
     test_name = messages.StringField(3)
     require_signed_device_build = messages.BooleanField(23)
+    has_bootloader_img = messages.BooleanField(31)
+    has_radio_img = messages.BooleanField(32)
     device = messages.StringField(4)
     serial = messages.StringField(5, repeated=True)
 
@@ -242,6 +303,7 @@ class JobMessage(messages.Message):
     gsi_build_target = messages.StringField(14)
     gsi_build_id = messages.StringField(21)
     gsi_pab_account_id = messages.StringField(15)
+    gsi_vendor_version = messages.StringField(28)
 
     # test suite information
     test_storage_type = messages.IntegerField(27)
@@ -253,6 +315,11 @@ class JobMessage(messages.Message):
     retry_count = messages.IntegerField(19)
 
     infra_log_url = messages.StringField(24)
+
+    image_package_repo_base = messages.StringField(30)
+
+    report_bucket = messages.StringField(33, repeated=True)
+    report_spreadsheet_id = messages.StringField(34, repeated=True)
 
 
 class ReturnCodeMessage(messages.Enum):
@@ -270,3 +337,16 @@ class JobLeaseResponse(messages.Message):
     """A job lease response proto message."""
     return_code = messages.EnumField(ReturnCodeMessage, 1)
     jobs = messages.MessageField(JobMessage, 2, repeated=True)
+
+
+class KeyValueModel(ndb.Model):
+    """A simple key-value model.
+
+    This class uses name as key and store one value or more than one values
+    to store values which require continuous monitoring such as counters,
+    or flags.
+    """
+    name = ndb.StringProperty()
+    string_value = ndb.StringProperty()
+    integer_value = ndb.IntegerProperty()
+    boolean_value = ndb.BooleanProperty()

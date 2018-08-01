@@ -20,8 +20,10 @@ import re
 
 from protorpc import remote
 
-from webapp.src.proto import model
 from webapp.src import vtslab_status as Status
+from webapp.src.proto import model
+from webapp.src.utils import email_util
+from webapp.src.utils import model_util
 
 JOB_QUEUE_RESOURCE = endpoints.ResourceContainer(model.JobMessage)
 GCS_URL_PREFIX = "gs://"
@@ -48,7 +50,7 @@ class JobQueueApi(remote.Service):
 
         priority_sorted_jobs = sorted(
             existing_jobs,
-            key=lambda x: (Status.PrioritySortHelper(x.priority), x.timestamp))
+            key=lambda x: (Status.GetPriorityValue(x.priority), x.timestamp))
 
         job_message = model.JobMessage()
         job_message.hostname = ""
@@ -93,11 +95,16 @@ class JobQueueApi(remote.Service):
             job_message.gsi_build_target = job.gsi_build_target
             job_message.gsi_build_id = job.gsi_build_id
             job_message.gsi_pab_account_id = job.gsi_pab_account_id
+            job_message.gsi_vendor_version = job.gsi_vendor_version
             job_message.test_storage_type = job.test_storage_type
             job_message.test_branch = job.test_branch
             job_message.test_build_target = job.test_build_target
             job_message.test_build_id = job.test_build_id
             job_message.test_pab_account_id = job.test_pab_account_id
+            job_message.test_type = job.test_type
+            job_message.image_package_repo_base = job.image_package_repo_base
+            job_message.has_bootloader_img = job.has_bootloader_img
+            job_message.has_radio_img = job.has_radio_img
 
             device_query = model.DeviceModel.query(
                 model.DeviceModel.serial.IN(job.serial))
@@ -162,6 +169,7 @@ class JobQueueApi(remote.Service):
             job_message.status = job.status
             job_message.period = job.period
             job_message.retry_count = job.retry_count
+            job_message.test_type = job.test_type
             job_messages.append(job_message)
             device_query = model.DeviceModel.query(
                 model.DeviceModel.serial.IN(job.serial))
@@ -174,17 +182,22 @@ class JobQueueApi(remote.Service):
             logging.debug("[heartbeat]  - devices = {}".format(
                 ", ".join([device.serial for device in devices])))
             if request.status == Status.JOB_STATUS_DICT["complete"]:
+                job.status = request.status
                 for device in devices:
                     device.scheduling_status = (
                         Status.DEVICE_SCHEDULING_STATUS_DICT["free"])
                     device.put()
-            elif request.status == Status.JOB_STATUS_DICT["infra-err"]:
+            elif (request.status in [Status.JOB_STATUS_DICT["infra-err"],
+                                     Status.JOB_STATUS_DICT["bootup-err"]]):
+                job.status = request.status
+                email_util.send_job_notification(job)
                 for device in devices:
                     device.scheduling_status = (
                         Status.DEVICE_SCHEDULING_STATUS_DICT["free"])
                     device.status = Status.DEVICE_STATUS_DICT["unknown"]
                     device.put()
             elif request.status == Status.JOB_STATUS_DICT["leased"]:
+                job.status = request.status
                 for device in devices:
                     device.timestamp = datetime.datetime.now()
                     device.put()
@@ -203,9 +216,10 @@ class JobQueueApi(remote.Service):
                     job.infra_log_url = request.infra_log_url
                 else:
                     logging.debug("[heartbeat] Wrong infra_log_url address.")
-            job.status = request.status
+
             job.heartbeat_stamp = datetime.datetime.now()
             job.put()
+            model_util.UpdateParentSchedule(job, request.status)
             return model.JobLeaseResponse(
                 return_code=model.ReturnCodeMessage.SUCCESS, jobs=job_messages)
 

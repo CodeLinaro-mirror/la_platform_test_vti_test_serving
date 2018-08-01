@@ -18,11 +18,92 @@
 import datetime
 
 from webapp.src import vtslab_status
-from webapp.src.handlers.base import BaseHandler
+from webapp.src.handlers import base
+from webapp.src.scheduler import schedule_worker
 from webapp.src.proto import model
 
 
-class JobPage(BaseHandler):
+def test_type_text(test_type, join_str=", "):
+    """Generates text to represent in HTML with given test type.
+
+    Args:
+        test_type: an integer, test type value.
+        join_str: a string, join separator.
+
+    Returns:
+        A string of test type.
+    """
+    text_list = []
+
+    if not test_type:
+        return "Unknown"
+
+    if (test_type & 3) == (
+            vtslab_status.TEST_TYPE_DICT[vtslab_status.TEST_TYPE_UNKNOWN]):
+        return "Unknown"
+
+    if test_type & vtslab_status.TEST_TYPE_DICT[vtslab_status.TEST_TYPE_TOT]:
+        text_list.append("ToT")
+    if test_type & vtslab_status.TEST_TYPE_DICT[vtslab_status.TEST_TYPE_OTA]:
+        text_list.append("OTA")
+    if test_type & vtslab_status.TEST_TYPE_DICT[vtslab_status.TEST_TYPE_SIGNED]:
+        text_list.append("Signed")
+
+    return join_str.join(text_list)
+
+
+class JobStats(object):
+    """Job stats class.
+
+    Attributes:
+        boot_error: int, the number of boot-up error jobs.
+        created: int, the number of created jobs.
+        completed: int, the number of completed jobs.
+        expired: int, the number of expired jobs.
+        infra_error: int, the number of infra error jobs.
+        running: int, the number of running jobs.
+        ready: int, the number of ready jobs.
+        unknown: int, the number of unknown jobs.
+    """
+
+    boot_error = 0
+    created = 0
+    completed = 0
+    expired = 0
+    infra_error = 0
+    running = 0
+    ready = 0
+    unknown = 0
+
+
+class JobBase(base.BaseHandler):
+    """Base class for job pages."""
+
+    def _UpdateStats(self, stats, job):
+        """Updates the stats using the state info of a given job.
+
+        Args:
+            stats: JobStats, the stats class to update.
+            job: JobModel, the job to check.
+        """
+        stats.created += 1
+        if job.status == vtslab_status.JOB_STATUS_DICT["complete"]:
+            stats.completed += 1
+        elif job.status == vtslab_status.JOB_STATUS_DICT["leased"]:
+            stats.running += 1
+        elif job.status == vtslab_status.JOB_STATUS_DICT["ready"]:
+            stats.ready += 1
+        elif job.status == vtslab_status.JOB_STATUS_DICT["infra-err"]:
+            stats.infra_error += 1
+        elif job.status == vtslab_status.JOB_STATUS_DICT["bootup-err"]:
+            stats.boot_error += 1
+        elif job.status == vtslab_status.JOB_STATUS_DICT["expired"]:
+            stats.expired += 1
+        else:
+            stats.unknown += 1
+
+
+class JobPage(JobBase):
     """Main class for /job web page."""
 
     def get(self):
@@ -32,15 +113,31 @@ class JobPage(BaseHandler):
         job_query = model.JobModel.query()
         jobs = job_query.fetch()
 
+        now = datetime.datetime.now()
+        stats_all = JobStats()
+        stats_24hrs = JobStats()
+        stats_72hrs = JobStats()
+        if jobs:
+            for job in jobs:
+                self._UpdateStats(stats_all, job)
+                if now - job.timestamp <= datetime.timedelta(hours=24):
+                    self._UpdateStats(stats_24hrs, job)
+                if now - job.timestamp <= datetime.timedelta(hours=72):
+                    self._UpdateStats(stats_72hrs, job)
+
         template_values = {
             "jobs": sorted(jobs, key=lambda x: x.timestamp,
                            reverse=True),
+            "stats_all": stats_all,
+            "stats_24hrs": stats_24hrs,
+            "stats_72hrs": stats_72hrs,
+            "test_type_text": test_type_text
         }
 
         self.render(template_values)
 
 
-class CreateJobTemplatePage(BaseHandler):
+class CreateJobTemplatePage(base.BaseHandler):
     """Main class for /create_job_template web page."""
 
     def get(self):
@@ -50,7 +147,7 @@ class CreateJobTemplatePage(BaseHandler):
         self.render(template_values)
 
 
-class CreateJobPage(BaseHandler):
+class CreateJobPage(JobBase):
     """Main class for /create_job web page."""
 
     def get(self):
@@ -72,17 +169,18 @@ class CreateJobPage(BaseHandler):
                 error_devices.append(device.serial)
 
         if error_devices:
-            message = "Can't create a job because at some devices are not available (%s)." % error_devices
+            message = "Can't create a job because at some devices " \
+                      "are not available (%s)." % error_devices
         else:
             for device in devices:
-                device.scheduling_status = vtslab_status.DEVICE_SCHEDULING_STATUS_DICT[
-                    "reserved"]
+                device.scheduling_status = (
+                    vtslab_status.DEVICE_SCHEDULING_STATUS_DICT["reserved"])
                 device.put()
-            message = "A new job is created! Please click 'Job Queue' menu above to see the new job."
+            message = "A new job is created!"
 
             new_job = model.JobModel()
             new_job.hostname = self.request.get("hostname", default_value="")
-            new_job.priority = str(vtslab_status.PrioritySortHelper(
+            new_job.priority = str(vtslab_status.GetPriorityValue(
                 self.request.get("priority", default_value="high")))
             new_job.test_name = self.request.get("test_name", default_value="")
             new_job.device = self.request.get("device", default_value="")
@@ -124,11 +222,41 @@ class CreateJobPage(BaseHandler):
                                                       default_value="")
             new_job.status = vtslab_status.JOB_STATUS_DICT["ready"]
             new_job.timestamp = datetime.datetime.now()
+
+            test_type = schedule_worker.GetTestVersionType(
+                new_job.manifest_branch, new_job.gsi_branch)
+            if new_job.require_signed_device_build:
+                test_type |= vtslab_status.TEST_TYPE_DICT[
+                    vtslab_status.TEST_TYPE_SIGNED]
+            test_type |= (
+                vtslab_status.TEST_TYPE_DICT[vtslab_status.TEST_TYPE_MANUAL])
+            new_job.test_type = test_type
+
             new_job.put()
 
-            job_query = model.JobModel.query()
-            jobs = job_query.fetch()
+        job_query = model.JobModel.query()
+        jobs = job_query.fetch()
 
-        template_values = {"message": message, }
+        now = datetime.datetime.now()
+        stats_all = JobStats()
+        stats_24hrs = JobStats()
+        stats_72hrs = JobStats()
+        if jobs:
+            for job in jobs:
+                self._UpdateStats(stats_all, job)
+                if now - job.timestamp <= datetime.timedelta(hours=24):
+                    self._UpdateStats(stats_24hrs, job)
+                if now - job.timestamp <= datetime.timedelta(hours=72):
+                    self._UpdateStats(stats_72hrs, job)
+
+        template_values = {
+            "message": message,
+            "jobs": sorted(jobs, key=lambda x: x.timestamp,
+                           reverse=True),
+            "stats_all": stats_all,
+            "stats_24hrs": stats_24hrs,
+            "stats_72hrs": stats_72hrs,
+            "test_type_text": test_type_text
+        }
 
         self.render(template_values)
