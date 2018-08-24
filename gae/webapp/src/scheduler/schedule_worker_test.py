@@ -292,7 +292,7 @@ class ScheduleHandlerTest(unittest_base.UnitTestBase):
             any([job.test_name == schedule2_m.test_name for job in jobs]))
 
         # now schedule_1's priority value should be changed.
-        self.assertEquals(schedule1_l_original_priority_value - 1,
+        self.assertEqual(schedule1_l_original_priority_value - 1,
                           schedule1_l.priority_value)
 
     def testRetryAfterBootupError(self):
@@ -498,6 +498,25 @@ class ScheduleHandlerTest(unittest_base.UnitTestBase):
 
         for job_device in jobs[0].serial:
             self.assertIn(job_device, host_a_devices_serial)
+
+    def testSelectTargetLab(self):
+        """Asserts SelectTargetLab() method."""
+        lab = self.GenerateLabModel()
+        lab.put()
+
+        device = self.GenerateDeviceModel(hostname=lab.hostname)
+        device.put()
+
+        schedule = self.GenerateScheduleModel(device_model=device,
+                                              lab_model=lab)
+        schedule.put()
+
+        ret_host, ret_device, ret_serials = (
+            self.scheduler.SelectTargetLab(schedule))
+
+        self.assertEqual(lab.hostname, ret_host)
+        self.assertEqual("{}/{}".format(lab.name, device.product), ret_device)
+        self.assertEqual([device.serial], ret_serials)
 
 
 if __name__ == "__main__":

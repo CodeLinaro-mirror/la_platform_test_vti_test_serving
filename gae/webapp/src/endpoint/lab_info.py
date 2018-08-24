@@ -11,18 +11,16 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-
 """Lab Info APIs implemented using Google Cloud Endpoints."""
 
 import datetime
 import endpoints
 import logging
 
-from protorpc import remote
-
 from google.appengine.ext import ndb
 
 from webapp.src import vtslab_status as Status
+from webapp.src.endpoint import endpoint_base
 from webapp.src.endpoint import host_info
 from webapp.src.proto import model
 
@@ -31,7 +29,7 @@ LAB_HOST_INFO_RESOURCE = endpoints.ResourceContainer(model.LabHostInfoMessage)
 
 
 @endpoints.api(name='lab_info', version='v1')
-class LabInfoApi(remote.Service):
+class LabInfoApi(endpoint_base.EndpointBase):
     """Endpoint API for lab_info."""
 
     @endpoints.method(
@@ -58,6 +56,7 @@ class LabInfoApi(remote.Service):
     def set(self, request):
         """Sets the lab info based on `request`."""
         if "host" in [x.name for x in request.all_fields()]:
+            labs_to_put = []
             for host in request.host:
                 duplicate_query = model.LabModel.query(
                     model.LabModel.name == request.name,
@@ -83,22 +82,21 @@ class LabInfoApi(remote.Service):
                         continue
                     if config_device.serial and config_device.product:
                         device_query = model.DeviceModel.query(
-                            model.DeviceModel.serial == config_device.serial,
-                            model.DeviceModel.product == config_device.product)
+                            model.DeviceModel.serial == config_device.serial)
                         devices = device_query.fetch()
                         if devices:
                             device = devices[0]
                             if (device.hostname != host.hostname) and (
-                                device.status !=
-                                Status.DEVICE_STATUS_DICT["no-response"]):
+                                    device.status !=
+                                    Status.DEVICE_STATUS_DICT["no-response"]):
                                 logging.error(
                                     "{} is alive in another host.".format(
                                         config_device.serial))
                                 # TODO: send an alert to lab.admin
                                 continue
                             if device.hostname == host.hostname and set(
-                                device.device_equipment) == set(
-                                config_device.device_equipment):
+                                    device.device_equipment) == set(
+                                        config_device.device_equipment):
                                 # no need to update.
                                 continue
                         else:
@@ -121,10 +119,13 @@ class LabInfoApi(remote.Service):
                     ndb.put_multi(devices_to_put)
 
                 lab.timestamp = datetime.datetime.now()
-                lab.put()
+                labs_to_put.append(lab)
 
                 if null_device_count > 0:
                     host_info.AddNullDevices(host.hostname, null_device_count)
+
+            if labs_to_put:
+                ndb.put_multi(labs_to_put)
 
         return model.DefaultResponse(
             return_code=model.ReturnCodeMessage.SUCCESS)
@@ -141,9 +142,57 @@ class LabInfoApi(remote.Service):
             model.LabModel.hostname == request.hostname)
         labs = lab_query.fetch()
 
+        labs_to_put = []
         for lab in labs:
             lab.vtslab_version = request.vtslab_version.split(":")[0]
-            lab.put()
+            labs_to_put.append(lab)
+        if labs_to_put:
+            ndb.put_multi(labs_to_put)
 
         return model.DefaultResponse(
             return_code=model.ReturnCodeMessage.SUCCESS)
+
+    @endpoints.method(
+        endpoint_base.GET_REQUEST_RESOURCE,
+        model.LabResponseMessage,
+        path="get",
+        http_method="GET",
+        name="get")
+    def get(self, request):
+        """Gets the labs from datastore."""
+        filters = self.CreateFilterList(
+            filter_string=request.filter, metaclass=model.LabModel)
+
+        labs, more = self.Fetch(
+            metaclass=model.LabModel,
+            size=0,
+            filters=filters,
+            sort_key=request.sort,
+            direction=request.direction,
+        )
+
+        return_list = []
+        for lab in labs:
+            _lab = {}
+            assigned_attributes = self.GetCommonAttributes(
+                resource=lab, reference=model.LabMessage)
+            for attr in assigned_attributes:
+                _lab[attr] = getattr(lab, attr, None)
+            return_list.append(_lab)
+
+        return model.LabResponseMessage(labs=return_list, has_next=more)
+
+    @endpoints.method(
+        endpoint_base.COUNT_REQUEST_RESOURCE,
+        model.CountResponseMessage,
+        path="count",
+        http_method="GET",
+        name="count")
+    def count(self, request):
+        """Gets total number of BuildModel entities stored in datastore."""
+        filters = self.CreateFilterList(
+            filter_string=request.filter, metaclass=model.LabModel)
+
+        count = self.Count(metaclass=model.LabModel, filters=filters)
+
+        return model.CountResponseMessage(count=count)
