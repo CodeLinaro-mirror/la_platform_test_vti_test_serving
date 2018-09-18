@@ -169,6 +169,13 @@ class ScheduleHandler(webapp2.RequestHandler):
         builds = build_query.fetch()
 
         if builds:
+            builds = [
+                build for build in builds
+                if (build.timestamp >
+                    datetime.datetime.now() - datetime.timedelta(hours=72))
+            ]
+
+        if builds:
             self.logger.Println("-- Found build ID")
             builds.sort(key=lambda x: x.build_id, reverse=True)
             for build in builds:
@@ -191,6 +198,12 @@ class ScheduleHandler(webapp2.RequestHandler):
             schedules = schedule_query.fetch()
 
         if schedules:
+            # filter out the schedules which are not updated within 72 hours.
+            schedules = [
+                schedule for schedule in schedules
+                if (schedule.timestamp >
+                    datetime.datetime.now() - datetime.timedelta(hours=72))
+            ]
             schedules = self.FilterWithPeriod(schedules)
 
         if schedules:
@@ -377,6 +390,13 @@ class ScheduleHandler(webapp2.RequestHandler):
                 model.LabModel.hostname == target_host).fetch()
             return CREATE_JOB_SUCCESS, labs[0].name
         else:
+            self.logger.Println("Cannot find builds to create a job.")
+            self.logger.Println("- Device branch / build - {} / {}".format(
+                new_job.manifest_branch, new_job.build_id))
+            self.logger.Println("- GSI branch / build - {} / {}".format(
+                new_job.gsi_branch, new_job.gsi_build_id))
+            self.logger.Println("- Test branch / build - {} / {}".format(
+                new_job.test_branch, new_job.test_build_id))
             return CREATE_JOB_FAILED_NO_BUILD, ""
 
     def FilterWithPeriod(self, schedules):

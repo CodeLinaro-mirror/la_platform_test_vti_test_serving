@@ -28,7 +28,7 @@ LAB_INFO_RESOURCE = endpoints.ResourceContainer(model.LabInfoMessage)
 LAB_HOST_INFO_RESOURCE = endpoints.ResourceContainer(model.LabHostInfoMessage)
 
 
-@endpoints.api(name='lab_info', version='v1')
+@endpoints.api(name='lab', version='v1')
 class LabInfoApi(endpoint_base.EndpointBase):
     """Endpoint API for lab_info."""
 
@@ -156,29 +156,13 @@ class LabInfoApi(endpoint_base.EndpointBase):
         endpoint_base.GET_REQUEST_RESOURCE,
         model.LabResponseMessage,
         path="get",
-        http_method="GET",
+        http_method="POST",
         name="get")
     def get(self, request):
         """Gets the labs from datastore."""
-        filters = self.CreateFilterList(
-            filter_string=request.filter, metaclass=model.LabModel)
-
-        labs, more = self.Fetch(
-            metaclass=model.LabModel,
-            size=0,
-            filters=filters,
-            sort_key=request.sort,
-            direction=request.direction,
-        )
-
-        return_list = []
-        for lab in labs:
-            _lab = {}
-            assigned_attributes = self.GetCommonAttributes(
-                resource=lab, reference=model.LabMessage)
-            for attr in assigned_attributes:
-                _lab[attr] = getattr(lab, attr, None)
-            return_list.append(_lab)
+        return_list, more = self.Get(request=request,
+                                     metaclass=model.LabModel,
+                                     message=model.LabMessage)
 
         return model.LabResponseMessage(labs=return_list, has_next=more)
 
@@ -186,7 +170,7 @@ class LabInfoApi(endpoint_base.EndpointBase):
         endpoint_base.COUNT_REQUEST_RESOURCE,
         model.CountResponseMessage,
         path="count",
-        http_method="GET",
+        http_method="POST",
         name="count")
     def count(self, request):
         """Gets total number of BuildModel entities stored in datastore."""
