@@ -131,10 +131,13 @@ class ScheduleHandler(webapp2.RequestHandler):
         device_query = model.DeviceModel.query(
             model.DeviceModel.serial.IN(target_device_serials))
         devices = device_query.fetch()
+        devices_to_put = []
         for device in devices:
             device.scheduling_status = Status.DEVICE_SCHEDULING_STATUS_DICT[
                 "reserved"]
-            device.put()
+            devices_to_put.append(device)
+        if devices_to_put:
+            ndb.put_multi(devices_to_put)
 
     def FindBuildId(self, artifact_type, manifest_branch, target,
                     signed=False):
@@ -305,6 +308,8 @@ class ScheduleHandler(webapp2.RequestHandler):
         new_job.has_radio_img = schedule.has_radio_img
         new_job.report_bucket = schedule.report_bucket
         new_job.report_spreadsheet_id = schedule.report_spreadsheet_id
+        new_job.report_persistent_url = schedule.report_persistent_url
+        new_job.report_reference_url = schedule.report_reference_url
 
         # uses bit 0-1 to indicate version.
         test_type = GetTestVersionType(schedule.manifest_branch,
@@ -470,7 +475,7 @@ class ScheduleHandler(webapp2.RequestHandler):
                     host_devices.sort(
                         key=lambda x: (len(x.device_equipment)
                                        if x.device_equipment else 0))
-                    available_devices.append(host_devices)
+                    available_devices.append((host_devices, target_device))
                     self.logger.Unindent()
 
             self.logger.Unindent()
@@ -480,12 +485,10 @@ class ScheduleHandler(webapp2.RequestHandler):
             return None, None, []
 
         available_devices.sort(key=lambda x: (
-            sum([len(y.device_equipment) for y in x[:schedule.shards]])))
+            sum([len(y.device_equipment) for y in x[0][:schedule.shards]])))
         selected_host_devices = available_devices[0]
-        return selected_host_devices[0].hostname, selected_host_devices[
-            0].product, [
-                x.serial for x in selected_host_devices[:schedule.shards]
-            ]
+        return selected_host_devices[0][0].hostname, selected_host_devices[
+            1], [x.serial for x in selected_host_devices[0][:schedule.shards]]
 
     def GetProductName(self, schedule):
         """Gets a product name from schedule instance.
