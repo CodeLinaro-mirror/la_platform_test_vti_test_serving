@@ -60,7 +60,7 @@ def AddNullDevices(hostname, null_device_count):
             ndb.put_multi(devices_to_put)
 
 
-@endpoints.api(name='host_info', version='v1')
+@endpoints.api(name='host', version='v1')
 class HostInfoApi(endpoint_base.EndpointBase):
     """Endpoint API for host_info."""
 
@@ -108,33 +108,13 @@ class HostInfoApi(endpoint_base.EndpointBase):
         endpoint_base.GET_REQUEST_RESOURCE,
         model.DeviceResponseMessage,
         path="get",
-        http_method="GET",
+        http_method="POST",
         name="get")
     def get(self, request):
         """Gets the devices from datastore."""
-        size = request.size if request.size else endpoint_base.MAX_QUERY_SIZE
-        offset = request.offset if request.offset else 0
-
-        filters = self.CreateFilterList(
-            filter_string=request.filter, metaclass=model.DeviceModel)
-
-        devices, more = self.Fetch(
-            metaclass=model.DeviceModel,
-            size=size,
-            filters=filters,
-            offset=offset,
-            sort_key=request.sort,
-            direction=request.direction,
-        )
-
-        return_list = []
-        for device in devices:
-            _device = {}
-            assigned_attributes = self.GetCommonAttributes(
-                resource=device, reference=model.DeviceInfoMessage)
-            for attr in assigned_attributes:
-                _device[attr] = getattr(device, attr, None)
-            return_list.append(_device)
+        return_list, more = self.Get(request=request,
+                                     metaclass=model.DeviceModel,
+                                     message=model.DeviceInfoMessage)
 
         return model.DeviceResponseMessage(devices=return_list, has_next=more)
 
@@ -142,7 +122,7 @@ class HostInfoApi(endpoint_base.EndpointBase):
         endpoint_base.COUNT_REQUEST_RESOURCE,
         model.CountResponseMessage,
         path="count",
-        http_method="GET",
+        http_method="POST",
         name="count")
     def count(self, request):
         """Gets total number of DeviceModel entities stored in datastore."""
