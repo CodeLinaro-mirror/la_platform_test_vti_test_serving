@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import { Component, OnInit } from '@angular/core';
-import {MatTableDataSource, PageEvent} from '@angular/material';
+import { MatSnackBar, MatTableDataSource, PageEvent } from '@angular/material';
 
 import { Host } from '../../model/host';
 import { Lab } from '../../model/lab';
@@ -31,24 +31,25 @@ import { MenuBaseClass } from '../menu_base';
 export class LabComponent extends MenuBaseClass implements OnInit {
   labColumnTitles = [
     '_index',
-    'admin',
-    'hostCount',
     'name',
     'owner',
+    'admin',
+    'hostCount',
   ];
   hostColumnTitles = [
     '_index',
-    'host_equipment',
+    'name',
     'hostname',
     'ip',
-    'name',
+    'host_equipment',
     'vtslab_version',
   ];
   labCount = -1;
   labPageIndex = 0;
 
-  constructor(private labService: LabService) {
-    super();
+  constructor(private labService: LabService,
+              public snackBar: MatSnackBar) {
+    super(snackBar);
   }
 
   labDataSource = new MatTableDataSource<Lab>();
@@ -77,7 +78,7 @@ export class LabComponent extends MenuBaseClass implements OnInit {
             this.setLabs(response.labs);
           }
         },
-        (error) => console.log(`[${error.status}] ${error.name}`)
+        (error) => this.showSnackbar(`[${error.status}] ${error.name}`)
       );
   }
 
