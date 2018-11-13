@@ -23,7 +23,7 @@ from webapp.src.proto import model
 BUILD_INFO_RESOURCE = endpoints.ResourceContainer(model.BuildInfoMessage)
 
 
-@endpoints.api(name="build_info", version="v1")
+@endpoints.api(name="build", version="v1")
 class BuildInfoApi(endpoint_base.EndpointBase):
     """Endpoint API for build_info."""
 
@@ -49,22 +49,20 @@ class BuildInfoApi(endpoint_base.EndpointBase):
                     request.build_id, request.build_target, request.build_type,
                     request.artifact_type))
 
-        if request.signed and existing_builds:
-            # only signed builds need to overwrite the exist entities.
+        if existing_builds:
             build = existing_builds[0]
-        elif not existing_builds:
-            build = model.BuildModel()
+            if request.signed:
+                # only signed builds need to overwrite the exist entities.
+                build.signed = request.signed
         else:
-            # the same build existed and request is not signed build.
-            build = None
-
-        if build:
+            build = model.BuildModel()
             common_attributes = self.GetCommonAttributes(request,
                                                          model.BuildModel)
             for attr in common_attributes:
                 setattr(build, attr, getattr(request, attr))
-            build.timestamp = datetime.datetime.now()
-            build.put()
+
+        build.timestamp = datetime.datetime.now()
+        build.put()
 
         return model.DefaultResponse(
             return_code=model.ReturnCodeMessage.SUCCESS)
@@ -73,41 +71,20 @@ class BuildInfoApi(endpoint_base.EndpointBase):
         endpoint_base.GET_REQUEST_RESOURCE,
         model.BuildResponseMessage,
         path="get",
-        http_method="GET",
+        http_method="POST",
         name="get")
     def get(self, request):
         """Gets the builds from datastore."""
-        size = request.size if request.size else endpoint_base.MAX_QUERY_SIZE
-        offset = request.offset if request.offset else 0
-
-        filters = self.CreateFilterList(
-            filter_string=request.filter, metaclass=model.BuildModel)
-
-        builds, more = self.Fetch(
-            metaclass=model.BuildModel,
-            size=size,
-            filters=filters,
-            offset=offset,
-            sort_key=request.sort,
-            direction=request.direction,
-        )
-
-        return_list = []
-        for build in builds:
-            _build = {}
-            assigned_attributes = self.GetCommonAttributes(
-                resource=build, reference=model.BuildInfoMessage)
-            for attr in assigned_attributes:
-                _build[attr] = getattr(build, attr, None)
-            return_list.append(_build)
-
+        return_list, more = self.Get(request=request,
+                                     metaclass=model.BuildModel,
+                                     message=model.BuildInfoMessage)
         return model.BuildResponseMessage(builds=return_list, has_next=more)
 
     @endpoints.method(
         endpoint_base.COUNT_REQUEST_RESOURCE,
         model.CountResponseMessage,
         path="count",
-        http_method="GET",
+        http_method="POST",
         name="count")
     def count(self, request):
         """Gets total number of BuildModel entities stored in datastore."""

@@ -21,11 +21,14 @@ from google.appengine.ext import ndb
 from webapp.src import vtslab_status as Status
 from webapp.src.endpoint import endpoint_base
 from webapp.src.proto import model
+from webapp.src.utils import email_util
 
 SCHEDULE_INFO_RESOURCE = endpoints.ResourceContainer(model.ScheduleInfoMessage)
+SCHEDULE_SUSPEND_RESOURCE = endpoints.ResourceContainer(
+    model.ScheduleSuspendMessage)
 
 
-@endpoints.api(name="schedule_info", version="v1")
+@endpoints.api(name="schedule", version="v1")
 class ScheduleInfoApi(endpoint_base.EndpointBase):
     """Endpoint API for schedule_info."""
 
@@ -86,18 +89,20 @@ class ScheduleInfoApi(endpoint_base.EndpointBase):
                     [not getattr(schedule, attr) for attr in empty_list_field])
             ]
 
-        if not duplicated_schedules:
+        if duplicated_schedules:
+            schedule = duplicated_schedules[0]
+        else:
             schedule = model.ScheduleModel()
             for attr_name in exist_on_both:
                 setattr(schedule, attr_name,
                         request.get_assigned_value(attr_name))
-            schedule.timestamp = datetime.datetime.now()
             schedule.schedule_type = "test"
             schedule.error_count = 0
             schedule.suspended = False
-            schedule.priority_value = Status.GetPriorityValue(
-                schedule.priority)
-            schedule.put()
+            schedule.priority_value = Status.GetPriorityValue(schedule.priority)
+
+        schedule.timestamp = datetime.datetime.now()
+        schedule.put()
 
         return model.DefaultResponse(
             return_code=model.ReturnCodeMessage.SUCCESS)
@@ -106,33 +111,13 @@ class ScheduleInfoApi(endpoint_base.EndpointBase):
         endpoint_base.GET_REQUEST_RESOURCE,
         model.ScheduleResponseMessage,
         path="get",
-        http_method="GET",
+        http_method="POST",
         name="get")
     def get(self, request):
         """Gets the schedules from datastore."""
-        size = request.size if request.size else self.MAX_QUERY_SIZE
-        offset = request.offset if request.offset else 0
-
-        filters = self.CreateFilterList(
-            filter_string=request.filter, metaclass=model.ScheduleModel)
-
-        schedules, more = self.Fetch(
-            metaclass=model.ScheduleModel,
-            size=size,
-            filters=filters,
-            offset=offset,
-            sort_key=request.sort,
-            direction=request.direction,
-        )
-
-        return_list = []
-        for schedule in schedules:
-            _schedule = {}
-            assigned_attributes = self.GetCommonAttributes(
-                resource=schedule, reference=model.ScheduleInfoMessage)
-            for attr in assigned_attributes:
-                _schedule[attr] = getattr(schedule, attr, None)
-            return_list.append(_schedule)
+        return_list, more = self.Get(request=request,
+                                     metaclass=model.ScheduleModel,
+                                     message=model.ScheduleInfoMessage)
 
         return model.ScheduleResponseMessage(
             schedules=return_list, has_next=more)
@@ -141,7 +126,7 @@ class ScheduleInfoApi(endpoint_base.EndpointBase):
         endpoint_base.COUNT_REQUEST_RESOURCE,
         model.CountResponseMessage,
         path="count",
-        http_method="GET",
+        http_method="POST",
         name="count")
     def count(self, request):
         """Gets total number of ScheduleModel entities stored in datastore."""
@@ -151,6 +136,33 @@ class ScheduleInfoApi(endpoint_base.EndpointBase):
         count = self.Count(metaclass=model.ScheduleModel, filters=filters)
 
         return model.CountResponseMessage(count=count)
+
+    @endpoints.method(
+        SCHEDULE_SUSPEND_RESOURCE,
+        model.ScheduleSuspendMessage,
+        path="suspend",
+        http_method="POST",
+        name="suspend")
+    def suspend(self, request):
+        """Toggles a schedule from suspend to resume, or vice versa."""
+        schedules_to_put = []
+        schedules_to_return = []
+        for schedule in request.schedules:
+            schedule_key = ndb.key.Key(urlsafe=schedule.urlsafe_key)
+            schedule_entity = schedule_key.get()
+            if schedule.suspend:  # to suspend
+                schedule_entity.suspended = True
+            else:  # to resume
+                schedule_entity.error_count = 0
+                schedule_entity.suspended = False
+            schedules_to_put.append(schedule_entity)
+            schedules_to_return.append({"urlsafe_key": schedule.urlsafe_key,
+                                        "suspend": schedule_entity.suspended})
+            # TODO(jongmok): Minimize a number of emails by merging schedules.
+            email_util.send_schedule_suspension_notification(schedule_entity)
+
+        ndb.put_multi(schedules_to_put)
+        return model.ScheduleSuspendMessage(schedules=schedules_to_return)
 
 
 @endpoints.api(name="green_schedule_info", version="v1")

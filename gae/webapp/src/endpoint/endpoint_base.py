@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import datetime
 import inspect
 import logging
 import json
@@ -203,6 +204,19 @@ class EndpointBase(remote.Service):
                 else:
                     logging.debug("Empty repeated list cannot be queried.")
                     empty_repeated_field.append(value)
+            elif isinstance(metaclass._properties[property_key],
+                            ndb.DateTimeProperty):
+                if method == Status.FILTER_METHOD[Status.FILTER_LessThan]:
+                    query = query.filter(
+                        getattr(metaclass, property_key) < datetime.datetime.
+                        now() - datetime.timedelta(hours=int(value)))
+                elif method == Status.FILTER_METHOD[Status.FILTER_GreaterThan]:
+                    query = query.filter(
+                        getattr(metaclass, property_key) > datetime.datetime.
+                        now() - datetime.timedelta(hours=int(value)))
+                else:
+                    logging.debug("DateTimeProperty only allows <=(less than) "
+                                  "and >=(greater than) operation.")
             else:
                 if method == Status.FILTER_METHOD[Status.FILTER_EqualTo]:
                     query = query.filter(
@@ -272,3 +286,45 @@ class EndpointBase(remote.Service):
                 if _filter["key"] not in model_properties:
                     filters.remove(_filter)
         return filters
+
+    def Get(self, request, metaclass, message):
+        """Handles a request through /get endpoints API to retrieves entities.
+
+        Args:
+            request: a request body message received through /get API.
+            metaclass: a metaclass for ndb model. This method will fetch the
+                       'metaclass' type of model from datastore.
+            message: a Protocol RPC message class. Fetched entities will be
+                     converted to this message class instances.
+
+        Returns:
+            a list of fetched entities.
+            a boolean, True if there is next page or False if not.
+        """
+        size = request.size if request.size else MAX_QUERY_SIZE
+        offset = request.offset if request.offset else 0
+
+        filters = self.CreateFilterList(
+            filter_string=request.filter, metaclass=metaclass)
+
+        entities, more = self.Fetch(
+            metaclass=metaclass,
+            size=size,
+            filters=filters,
+            offset=offset,
+            sort_key=request.sort,
+            direction=request.direction,
+        )
+
+        return_list = []
+        for entity in entities:
+            entity_dict = {}
+            assigned_attributes = self.GetCommonAttributes(
+                resource=entity, reference=message)
+            for attr in assigned_attributes:
+                entity_dict[attr] = getattr(entity, attr, None)
+            if hasattr(message, "urlsafe_key"):
+                entity_dict["urlsafe_key"] = entity.key.urlsafe()
+            return_list.append(entity_dict)
+
+        return return_list, more

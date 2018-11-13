@@ -18,6 +18,7 @@
 from google.appengine.ext import ndb
 
 from protorpc import messages
+from protorpc import message_types
 
 
 class BuildModel(ndb.Model):
@@ -41,6 +42,7 @@ class BuildInfoMessage(messages.Message):
     artifact_type = messages.StringField(5)
     artifacts = messages.StringField(6, repeated=True)
     signed = messages.BooleanField(7)
+    timestamp = message_types.DateTimeField(8)
 
 
 class ScheduleControlModel(ndb.Model):
@@ -102,6 +104,8 @@ class ScheduleModel(ndb.Model):
     report_persistent_url = ndb.StringProperty(repeated=True)
     report_reference_url = ndb.StringProperty(repeated=True)
 
+    owner = ndb.StringProperty(repeated=True)
+
 
 class ScheduleControlInfoMessage(messages.Message):
     """A message for representing a schedule control data entry."""
@@ -111,7 +115,7 @@ class ScheduleControlInfoMessage(messages.Message):
 
 class ScheduleInfoMessage(messages.Message):
     """A message for representing an individual schedule entry."""
-    # Next ID = 32
+    # Next ID = 38
     # schedule name for green build schedule, optional.
     name = messages.StringField(16)
     schedule_type = messages.StringField(19)
@@ -124,6 +128,7 @@ class ScheduleInfoMessage(messages.Message):
     require_signed_device_build = messages.BooleanField(20)
     has_bootloader_img = messages.BooleanField(27)
     has_radio_img = messages.BooleanField(28)
+
     # GSI information
     gsi_storage_type = messages.IntegerField(22)
     gsi_branch = messages.StringField(9)
@@ -155,6 +160,11 @@ class ScheduleInfoMessage(messages.Message):
     report_reference_url = messages.StringField(33, repeated=True)
 
     image_package_repo_base = messages.StringField(31)
+    timestamp = message_types.DateTimeField(34)
+    owner = messages.StringField(35, repeated=True)
+
+    suspended = messages.BooleanField(36)
+    urlsafe_key = messages.StringField(37)
 
 
 class LabModel(ndb.Model):
@@ -225,6 +235,7 @@ class DeviceInfoMessage(messages.Message):
     product = messages.StringField(2)
     status = messages.IntegerField(3)
     scheduling_status = messages.IntegerField(4)
+    hostname = messages.StringField(5)
 
 
 class HostInfoMessage(messages.Message):
@@ -291,7 +302,7 @@ class JobModel(ndb.Model):
 
 class JobMessage(messages.Message):
     """A message for representing an individual job entry."""
-    # Next ID = 35
+    # Next ID = 39
     test_type = messages.IntegerField(29)
 
     hostname = messages.StringField(1)
@@ -340,6 +351,9 @@ class JobMessage(messages.Message):
     report_spreadsheet_id = messages.StringField(34, repeated=True)
     report_persistent_url = messages.StringField(35, repeated=True)
     report_reference_url = messages.StringField(36, repeated=True)
+
+    timestamp = message_types.DateTimeField(37)
+    heartbeat_stamp = message_types.DateTimeField(38)
 
 
 class ReturnCodeMessage(messages.Enum):
@@ -419,3 +433,14 @@ class CountRequestMessage(messages.Message):
 class CountResponseMessage(messages.Message):
     """A message of a count of entities to respond to /count endpoints."""
     count = messages.IntegerField(1)
+
+
+class ScheduleSuspendMessage(messages.Message):
+    """A response message to schedule endpoint API's /suspend method."""
+
+    class SingleScheduleSuspendMessage(messages.Message):
+        urlsafe_key = messages.StringField(1)
+        suspend = messages.BooleanField(2)
+
+    schedules = messages.MessageField(
+        SingleScheduleSuspendMessage, 1, repeated=True)
